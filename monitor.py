@@ -943,10 +943,9 @@ def append_events_ndjson(output_dir: Path, results: List[CheckResult], alerts: L
 def generate_daily_report(store: Store, report_dir: Path, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or utcnow()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window_start = now - timedelta(hours=24)
     report_dir.mkdir(parents=True, exist_ok=True)
-    since = int(window_start.timestamp())
     until = int(now.timestamp())
+    since = until - 86400
     rows = store.conn.execute(
         "SELECT service, ts, level, overall_status, updated_at, payload FROM runs WHERE ts >= ? AND ts <= ? ORDER BY ts ASC",
         (since, until),
