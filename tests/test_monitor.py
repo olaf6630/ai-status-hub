@@ -11,6 +11,7 @@ from monitor import (
     ServiceConfig,
     Store,
     evaluate_transition,
+    generate_daily_report,
     parse_aws_service,
     parse_gemini_service,
     parse_grok_service,
@@ -310,6 +311,67 @@ class MonitorParserTests(unittest.TestCase):
 
         self.assertEqual(result.level, "ok")
         self.assertEqual(len(result.active_incidents), 0)
+
+    def test_generate_daily_report_uses_exact_24h_window(self) -> None:
+        cutoff = datetime(2026, 6, 19, 15, 0, tzinfo=timezone.utc)
+
+        def make_run(ts: str, level: str, incident_name: str | None = None) -> CheckResult:
+            incidents = (
+                [{"name": incident_name, "status": "investigating", "link": f"https://example.com/{incident_name}"}]
+                if incident_name
+                else []
+            )
+            return CheckResult(
+                service="Claude",
+                time=ts,
+                overall_status="operational" if level == "ok" else "degraded",
+                components=[],
+                active_incidents=incidents,
+                raw_score=100 if level == "ok" else 50,
+                confidence=0.95,
+                updated_at=ts,
+                source_url="https://status.anthropic.com",
+                level=level,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            store = Store(tmp_path / "monitor.db")
+            try:
+                # Before lower cutoff (2026-06-18T15:00:00Z) — must be excluded
+                store.save_run(make_run("2026-06-18T14:59:59Z", "critical", "too-old-inc"))
+                # Exactly on lower cutoff — must be included
+                store.save_run(make_run("2026-06-18T15:00:00Z", "ok"))
+                # Inside window: warn with incident + unknown result
+                store.save_run(make_run("2026-06-19T06:00:00Z", "warn", "in-window-inc"))
+                store.save_run(make_run("2026-06-19T12:00:00Z", "unknown"))
+                # Exactly on upper cutoff — must be included (becomes latest)
+                store.save_run(make_run("2026-06-19T15:00:00Z", "ok"))
+                # After upper cutoff (future during historical replay) — must be excluded
+                store.save_run(make_run("2026-06-19T15:00:01Z", "critical", "future-inc"))
+
+                report_dir = tmp_path / "reports"
+                summary = generate_daily_report(store, report_dir, now=cutoff)
+            finally:
+                store.conn.close()
+
+            self.assertEqual(summary["window"]["start"], "2026-06-18T15:00:00Z")
+            self.assertEqual(summary["window"]["end"], "2026-06-19T15:00:00Z")
+
+            claude = summary["services"]["Claude"]
+            self.assertEqual(claude["total_checks_24h"], 4)
+            self.assertEqual(claude["measured_checks_24h"], 3)
+            self.assertEqual(claude["ok"], 2)
+            self.assertEqual(claude["warn"], 1)
+            self.assertEqual(claude["critical"], 0)
+            self.assertEqual(claude["unknown"], 1)
+            self.assertEqual(claude["sla"], 66.67)
+            self.assertEqual(claude["latest_status"], "ok")
+            self.assertEqual(claude["latest_at"], "2026-06-19T15:00:00Z")
+            self.assertEqual([inc["name"] for inc in claude["recent_incidents"]], ["in-window-inc"])
+
+            report_json = json.loads((report_dir / "daily-report-2026-06-19.json").read_text(encoding="utf-8"))
+            self.assertEqual(report_json, summary)
 
 
 if __name__ == "__main__":

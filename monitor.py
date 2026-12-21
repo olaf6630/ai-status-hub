@@ -943,23 +943,24 @@ def append_events_ndjson(output_dir: Path, results: List[CheckResult], alerts: L
 def generate_daily_report(store: Store, report_dir: Path, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or utcnow()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window_start = start - timedelta(hours=24)
+    window_start = now - timedelta(hours=24)
     report_dir.mkdir(parents=True, exist_ok=True)
     since = int(window_start.timestamp())
+    until = int(now.timestamp())
     rows = store.conn.execute(
-        "SELECT service, ts, level, overall_status, updated_at, payload FROM runs WHERE ts >= ? ORDER BY ts ASC",
-        (since,),
+        "SELECT service, ts, level, overall_status, updated_at, payload FROM runs WHERE ts >= ? AND ts <= ? ORDER BY ts ASC",
+        (since, until),
     ).fetchall()
     incidents = store.conn.execute(
         """
         SELECT incidents.service, incidents.payload, runs.ts
         FROM incidents
         JOIN runs ON incidents.run_id = runs.id
-        WHERE runs.ts >= ?
+        WHERE runs.ts >= ? AND runs.ts <= ?
         ORDER BY runs.ts DESC
         LIMIT 30
         """,
-        (since,),
+        (since, until),
     ).fetchall()
 
     by_service: Dict[str, List[sqlite3.Row]] = defaultdict(list)
@@ -987,7 +988,7 @@ def generate_daily_report(store: Store, report_dir: Path, now: Optional[datetime
         "generated_at": utciso(now),
         "window": {
             "start": utcfromtimestamp(since).isoformat().replace("+00:00", "Z"),
-            "end": utciso(now),
+            "end": utcfromtimestamp(until).isoformat().replace("+00:00", "Z"),
         },
         "services": {},
     }
