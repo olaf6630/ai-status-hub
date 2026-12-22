@@ -18,6 +18,7 @@ from monitor import (
     parse_grok_service,
     parse_statuspage_service,
     render_public_page,
+    run_report,
     write_last_run,
 )
 
@@ -488,6 +489,49 @@ class MonitorParserTests(unittest.TestCase):
                 claude = summary["services"]["Claude"]
                 self.assertEqual(claude["total_checks_24h"], 3)
                 self.assertEqual([inc["name"] for inc in claude["recent_incidents"]], [f"{label}-in-window"])
+
+    def test_run_report_rejects_invalid_dates_without_generating(self) -> None:
+        from unittest import mock
+
+        for bad_day in ("2026-02-30", "bad", "2026-2-1", ""):
+            with self.subTest(bad_day=bad_day), mock.patch("monitor.generate_daily_report") as gen:
+                with self.assertRaises(ValueError):
+                    run_report(None, day=bad_day)  # type: ignore[arg-type]
+                gen.assert_not_called()
+
+    def test_run_report_accepts_leap_date_and_omitted_day(self) -> None:
+        from unittest import mock
+
+        fixed_now = datetime(2026, 6, 19, 12, 30, tzinfo=timezone.utc)
+        with (
+            mock.patch("monitor.utcnow", return_value=fixed_now),
+            mock.patch("monitor.generate_daily_report", return_value={"ok": True}) as gen,
+        ):
+            run_report(None, day="2024-02-29")  # type: ignore[arg-type]
+            self.assertEqual(gen.call_args.kwargs["now"], datetime(2024, 2, 29, 0, 0, tzinfo=timezone.utc))
+
+            run_report(None, day=None)  # type: ignore[arg-type]
+            self.assertEqual(gen.call_args.kwargs["now"], fixed_now)
+
+    def test_main_report_invalid_day_exits_nonzero_without_generating(self) -> None:
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+        import monitor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "monitor.db"
+            stderr = io.StringIO()
+            with (
+                mock.patch("sys.argv", ["monitor.py", "--db", str(db_path), "report", "--day", "2026-02-30"]),
+                mock.patch("monitor.generate_daily_report") as gen,
+                redirect_stderr(stderr),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    monitor.main()
+            self.assertEqual(ctx.exception.code, 2)
+            self.assertIn("2026-02-30", stderr.getvalue())
+            gen.assert_not_called()
 
 
 if __name__ == "__main__":
