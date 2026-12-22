@@ -49,7 +49,33 @@ Schema:
 GET /schema/last_run.schema.json
 ```
 
-The public files are static GitHub Pages assets. They can be fetched directly from browsers or server-side scripts. Cache freshness follows GitHub Pages/CDN behavior; the monitor itself runs every 5 minutes, but visible propagation may lag by seconds to minutes.
+The public files are static GitHub Pages assets. They can be fetched directly from browsers or server-side scripts. Cache freshness follows GitHub Pages/CDN behavior.
+
+## Snapshot Freshness vs Monitor Schedule
+
+The workflow in `.github/workflows/monitor.yml` **requests** a 5-minute schedule, not a freshness guarantee. Scheduled GitHub Actions runs can be delayed, skipped, or fail before publishing, and GitHub Pages/CDN caching can add seconds to minutes of propagation lag.
+
+Clients should therefore inspect `generated_at` (UTC ISO 8601) against their own age limit and keep freshness separate from the last-known provider status. An old or missing `generated_at` does **not** mean a provider is currently experiencing an outage or that it is currently healthy—it only means the snapshot itself is stale or incomplete.
+
+Example freshness check (local or fetched JSON, 15-minute threshold):
+
+```python
+from datetime import datetime, timezone
+import json
+
+snapshot = json.loads(open("last_run.json", encoding="utf-8").read())
+raw_ts = snapshot.get("generated_at")
+max_age_seconds = 15 * 60
+
+if not raw_ts:
+    freshness = "unknown"
+else:
+    generated_at = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+    age_seconds = (datetime.now(timezone.utc) - generated_at).total_seconds()
+    freshness = "fresh" if age_seconds <= max_age_seconds else "stale"
+
+print({"freshness": freshness, "generated_at": raw_ts})
+```
 
 ## Event Stream
 
