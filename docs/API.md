@@ -92,4 +92,4 @@ GET /reports/daily-report-YYYY-MM-DD.json
 GET /reports/daily-report-YYYY-MM-DD.md
 ```
 
-Reports summarize the last 24 hours from local SQLite state restored through the `gh-pages` branch.
+Reports summarize the last 24 hours from local SQLite state restored through the `gh-pages` branch. The Markdown report prints the exact UTC reporting window (`window.start` to `window.end`) below its heading, because the filename date alone reflects the report cutoff date (which can be midnight UTC or an earlier/later cutoff time during a run).

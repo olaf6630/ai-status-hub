@@ -1034,6 +1034,8 @@ def generate_daily_report(store: Store, report_dir: Path, now: Optional[datetime
     md_lines = [
         f"# Daily status report {start.strftime('%Y-%m-%d')}",
         "",
+        f"Window (UTC): {summary['window']['start']} to {summary['window']['end']}",
+        "",
         "| Service | SLA(OK%) | OK | WARN | CRITICAL | UNKNOWN | Latest |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]

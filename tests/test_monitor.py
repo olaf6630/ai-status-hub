@@ -518,6 +518,32 @@ class MonitorParserTests(unittest.TestCase):
             report_json = json.loads((report_dir / "daily-report-2026-06-19.json").read_text(encoding="utf-8"))
             self.assertEqual(report_json, summary)
 
+            report_md = (report_dir / "daily-report-2026-06-19.md").read_text(encoding="utf-8")
+            self.assertIn(
+                "Window (UTC): 2026-06-18T15:00:00Z to 2026-06-19T15:00:00Z",
+                report_md.splitlines()[:4],
+            )
+
+    def test_generate_daily_report_markdown_distinguishes_midnight_and_non_midnight_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            store = Store(tmp_path / "monitor.db")
+            try:
+                midnight_dir = tmp_path / "midnight"
+                non_midnight_dir = tmp_path / "non-midnight"
+                generate_daily_report(store, midnight_dir, now=datetime(2026, 1, 2, 0, 0, tzinfo=timezone.utc))
+                generate_daily_report(store, non_midnight_dir, now=datetime(2026, 1, 2, 15, 0, tzinfo=timezone.utc))
+            finally:
+                store.conn.close()
+
+            midnight_md = (midnight_dir / "daily-report-2026-01-02.md").read_text(encoding="utf-8").splitlines()
+            non_midnight_md = (non_midnight_dir / "daily-report-2026-01-02.md").read_text(encoding="utf-8").splitlines()
+
+            self.assertEqual(midnight_md[0], "# Daily status report 2026-01-02")
+            self.assertEqual(midnight_md[2], "Window (UTC): 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z")
+            self.assertEqual(non_midnight_md[0], "# Daily status report 2026-01-02")
+            self.assertEqual(non_midnight_md[2], "Window (UTC): 2026-01-01T15:00:00Z to 2026-01-02T15:00:00Z")
+
     def test_generate_daily_report_unavailable_and_zero_sla(self) -> None:
         now = datetime(2026, 6, 19, 15, 0, tzinfo=timezone.utc)
 
