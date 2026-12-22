@@ -1979,7 +1979,17 @@ def parse_report_day(day: str) -> datetime:
         parsed = datetime.strptime(day, "%Y-%m-%d")
     except ValueError as exc:
         raise ValueError(f"Invalid --day {day!r}: expected a valid calendar date in YYYY-MM-DD format") from exc
+    if parsed.date().isoformat() != day:
+        raise ValueError(f"Invalid --day {day!r}: expected strict YYYY-MM-DD format")
     return parsed.replace(tzinfo=timezone.utc)
+
+
+def _validate_cli_report_day(day: str) -> str:
+    try:
+        parse_report_day(day)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return day
 
 
 def run_report(store: Store, day: Optional[str] = None) -> Dict[str, Any]:
@@ -2006,7 +2016,7 @@ def parse_args() -> argparse.Namespace:
     loop.set_defaults(command="loop")
 
     report = subparsers.add_parser("report", help="generate report for a day")
-    report.add_argument("--day", required=False, help="YYYY-MM-DD")
+    report.add_argument("--day", type=_validate_cli_report_day, required=False, help="YYYY-MM-DD")
     report.set_defaults(command="report")
 
     return parser.parse_args()

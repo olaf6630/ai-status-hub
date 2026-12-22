@@ -493,7 +493,7 @@ class MonitorParserTests(unittest.TestCase):
     def test_run_report_rejects_invalid_dates_without_generating(self) -> None:
         from unittest import mock
 
-        for bad_day in ("2026-02-30", "bad", "2026-2-1", ""):
+        for bad_day in ("2026-02-30", "2026-02- 1", "bad", "2026-2-1", ""):
             with self.subTest(bad_day=bad_day), mock.patch("monitor.generate_daily_report") as gen:
                 with self.assertRaises(ValueError):
                     run_report(None, day=bad_day)  # type: ignore[arg-type]
@@ -520,18 +520,21 @@ class MonitorParserTests(unittest.TestCase):
         import monitor
 
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "monitor.db"
-            stderr = io.StringIO()
-            with (
-                mock.patch("sys.argv", ["monitor.py", "--db", str(db_path), "report", "--day", "2026-02-30"]),
-                mock.patch("monitor.generate_daily_report") as gen,
-                redirect_stderr(stderr),
-            ):
-                with self.assertRaises(SystemExit) as ctx:
-                    monitor.main()
-            self.assertEqual(ctx.exception.code, 2)
-            self.assertIn("2026-02-30", stderr.getvalue())
-            gen.assert_not_called()
+            for bad_day in ("2026-02-30", "2026-02- 1"):
+                with self.subTest(bad_day=bad_day):
+                    db_path = Path(tmp) / f"monitor-{abs(hash(bad_day))}.db"
+                    stderr = io.StringIO()
+                    with (
+                        mock.patch("sys.argv", ["monitor.py", "--db", str(db_path), "report", "--day", bad_day]),
+                        mock.patch("monitor.generate_daily_report") as gen,
+                        redirect_stderr(stderr),
+                    ):
+                        with self.assertRaises(SystemExit) as ctx:
+                            monitor.main()
+                    self.assertEqual(ctx.exception.code, 2)
+                    self.assertIn(bad_day, stderr.getvalue())
+                    self.assertFalse(db_path.exists(), f"DB file should not be created for invalid --day {bad_day!r}")
+                    gen.assert_not_called()
 
 
 if __name__ == "__main__":
